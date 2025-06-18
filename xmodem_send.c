@@ -12,6 +12,7 @@
 #include <errno.h>
 #include <sys/time.h>
 #include <stdbool.h>
+#include <xmodem_send.h>
 
 #define SOH 0x01
 #define EOT 0x04
@@ -72,7 +73,10 @@ unsigned char   rx_buffer[RX_BUFFER_SIZE] = {0};
 char            tx_buffer[TX_BUFFER_SIZE] = {0};
 int             tx_len = 0;
 int             rx_len = 0;
-uint8_t is_send_file_run = NO;
+uint8_t         is_send_file_run = NO;
+pthread_mutex_t control_mutex = PTHREAD_MUTEX_INITIALIZER;
+pthread_cond_t  control_cond = PTHREAD_COND_INITIALIZER;
+bool            threads_paused = false; 
 
 
 void print_state(const char *input_string) {
@@ -166,6 +170,14 @@ void *receiver_thread(void *arg) {
     gettimeofday(&last_recv_time, NULL);
 
     while (1) {
+
+        pthread_mutex_lock(&control_mutex);
+        while (threads_paused) {
+            pthread_cond_wait(&control_cond, &control_mutex);
+        }
+        pthread_mutex_unlock(&control_mutex);
+
+
         FD_ZERO(&read_fds);
         FD_SET(uart_fd, &read_fds);
 
@@ -227,6 +239,13 @@ void *sender_thread(void *arg) {
 
     printf("--->sender_thread\r\n");
     while (1) {
+
+        pthread_mutex_lock(&control_mutex);
+        while (threads_paused) {
+            pthread_cond_wait(&control_cond, &control_mutex);
+        }
+        pthread_mutex_unlock(&control_mutex);
+
         // pthread_mutex_lock(&tx_mutex);
         if (tx_len > 0) {
             int written = write(uart_fd, tx_buffer, tx_len);

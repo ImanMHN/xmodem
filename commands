@@ -1,0 +1,2 @@
+gcc xmodem_send.c -o xmodem_send
+sudo ./xmodem_send /dev/ttyUSB1 vpntest.txt

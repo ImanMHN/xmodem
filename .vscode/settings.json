@@ -1,0 +1,7 @@
+{
+    "files.associations": {
+        "xmodem_send.h": "c",
+        "time.h": "c",
+        "string.h": "c"
+    }
+}

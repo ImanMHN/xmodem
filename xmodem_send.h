@@ -34,12 +34,12 @@
 #define BAUDRATE        9600
 #define RX_BUFFER_SIZE  1024
 #define TX_BUFFER_SIZE  1024
-#define FILE_PATH       "cfg_test.config"
+#define FILE_PATH       "delta_config.enc"
 
 #define START_FLAG  0x7E
 #define END_FLAG    0x7E
 
-#define TIMEOUT     3
+#define TIMEOUT     3*100
 
 #define NO          0
 #define YES         1

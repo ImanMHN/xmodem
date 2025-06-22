@@ -1,5 +1,5 @@
 
-#include </home/nima/Nima/mahateronic/vpnmodem/xmodemsender/xmodem_send.h>
+#include </home/nima/project/applications/xmodemsender/xmodem_send.h>
 
 int             uart_fd;
 pthread_mutex_t tx_mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -70,15 +70,15 @@ int uart_init(const char *device, uint8_t non_blk_md) {
     cfsetispeed(&options, int_to_speed_t(BAUDRATE));
     cfsetospeed(&options, int_to_speed_t(BAUDRATE));
 
-    options.c_cflag |= (CLOCAL | CREAD);   // فعال کردن دریافت
+    options.c_cflag |= (CLOCAL | CREAD);   // activating receive
     options.c_cflag &= ~CSIZE;
-    options.c_cflag |= CS8;                // 8 بیت دیتا
-    options.c_cflag &= ~PARENB;            // بدون Parity
-    options.c_cflag &= ~CSTOPB;            // یک بیت توقف
-    // options.c_cflag &= ~CRTSCTS;           // بدون کنترل جریان
+    options.c_cflag |= CS8;                // 8-data bit
+    options.c_cflag &= ~PARENB;            // without parity
+    options.c_cflag &= ~CSTOPB;            // one stop bit
+    // options.c_cflag &= ~CRTSCTS;           // without flow control
 
     options.c_lflag &= ~(ICANON | ECHO | ECHOE | ISIG); // raw input
-    options.c_iflag &= ~(IXON | IXOFF | IXANY);         // بدون کنترل نرم‌افزاری
+    options.c_iflag &= ~(IXON | IXOFF | IXANY);         // without software control
     options.c_oflag &= ~OPOST;                          // raw output
 
     if(non_blk_md)
@@ -96,7 +96,7 @@ int uart_init(const char *device, uint8_t non_blk_md) {
 void *receiver_thread(void *arg) {
     UART_RCV_MODE uart_rcv_mode = RECEIVE_READY;
     unsigned char rx_buffer_tmp[RX_BUFFER_SIZE] = {0};
-    unsigned char rx_accumulated_buffer[1024] = {0}; // بافر تجمیع
+    unsigned char rx_accumulated_buffer[1024] = {0}; // summation buffer
     int rx_len_tmp = 0;
     size_t accumulated_len = 0;
 
@@ -108,7 +108,7 @@ void *receiver_thread(void *arg) {
 
     uint32_t rcv_timeout = (RX_BUFFER_SIZE*10/BAUDRATE) /*sec*/ *1000000 /*usec*/;
 
-    // زمان شروع اولیه رو تنظیم کن
+    // setting up the initial time
     gettimeofday(&last_recv_time, NULL);
 
     while (1) {
@@ -132,15 +132,15 @@ void *receiver_thread(void *arg) {
         if (sel > 0 && FD_ISSET(uart_fd, &read_fds)) {
             rx_len_tmp = read(uart_fd, rx_buffer_tmp, sizeof(rx_buffer_tmp));
             if (rx_len_tmp > 0) {
-                // تجمیع در بافر
+                // summation in the buffer
                 if (accumulated_len + rx_len_tmp < sizeof(rx_accumulated_buffer)) {
                     memcpy(rx_accumulated_buffer + accumulated_len, rx_buffer_tmp, rx_len_tmp);
                     accumulated_len += rx_len_tmp;
-                    gettimeofday(&last_recv_time, NULL); // بروزرسانی زمان دریافت
+                    gettimeofday(&last_recv_time, NULL); // updating receive time
                     data_waiting = 1;
                 } else {
                     fprintf(stderr, "ERROR: BUFFER IS FULL!\r\n");
-                    accumulated_len = 0; // بافر را خالی کن
+                    accumulated_len = 0; // clearing buffer
                 }
 
                 memset(rx_buffer_tmp, 0, sizeof(rx_buffer_tmp));
@@ -151,7 +151,7 @@ void *receiver_thread(void *arg) {
             }
         }
 
-        // اگر rcv_timeout ثانیه از آخرین دریافت گذشته و داده‌ای منتظر پردازش داریم
+        // if the last recevie data time passed rcv_timeout (seconds) and there are data for processing
         gettimeofday(&current_time, NULL);
         long diff_usec = (current_time.tv_sec - last_recv_time.tv_sec) * 1000000L +
                          (current_time.tv_usec - last_recv_time.tv_usec);
@@ -167,7 +167,7 @@ void *receiver_thread(void *arg) {
             // }
             // printf("\r\n");
 
-            // پاکسازی
+            // clearing
             accumulated_len = 0;
             memset(rx_accumulated_buffer, 0, sizeof(rx_accumulated_buffer));
             data_waiting = 0;
@@ -190,7 +190,6 @@ void *sender_thread(void *arg) {
         pthread_mutex_unlock(&control_mutex);
         is_tx_thread_pause = NO;
 
-        // pthread_mutex_lock(&tx_mutex);
         if (tx_len > 0) {
             int written = write(uart_fd, tx_buffer, tx_len);
             if (written > 0) {
@@ -199,18 +198,10 @@ void *sender_thread(void *arg) {
                 tx_len = 0;
             }
         }
-        // pthread_mutex_unlock(&tx_mutex);
         usleep(10000);  // 10ms
     }
     return NULL;
 }
-
-// void queue_send(const char *data) {
-//     pthread_mutex_lock(&tx_mutex);
-//     strncpy(tx_buffer, data, TX_BUFFER_SIZE);
-//     tx_len = strlen(tx_buffer);
-//     pthread_mutex_unlock(&tx_mutex);
-// }
 
 unsigned char calculate_checksum(unsigned char* data, int size) {
     unsigned char sum = 0;
@@ -219,132 +210,30 @@ unsigned char calculate_checksum(unsigned char* data, int size) {
     return sum;
 }
 
-/* // sendfile
-// void send_file(FILE* file) {
-//     unsigned char block[BLOCK_SIZE];
-//     unsigned char packet[BLOCK_SIZE + 4]; // SOH + blk num + ~blk num + data + checksum
-//     int block_num = 1;
-
-//     printf("XMDM => Waiting for NAK to start...\n");
-
-//     // منتظر دریافت NAK از طرف گیرنده
-//     while (1) {
-//         if (rx_len > 0) {
-//             if (rx_buffer[0] == NAK) {
-//                 printf("XMDM => Received NAK. Starting transmission...\n");
-//                 rx_len = 0;
-//                 memset(rx_buffer, 0, sizeof(rx_buffer));
-//                 break;
-//             } else {
-//                 printf("XMDM => Unexpected response before start: %02X\n", rx_buffer[0]);
-//                 rx_len = 0;
-//                 memset(rx_buffer, 0, sizeof(rx_buffer));
-//             }
-//         }
-//         usleep(10000); // 10ms
-//     }
-
-//     while (!feof(file)) {
-//         int bytes_read = fread(block, 1, BLOCK_SIZE, file);
-//         if (bytes_read < BLOCK_SIZE) {
-//             memset(block + bytes_read, 0x1A, BLOCK_SIZE - bytes_read); // پر کردن با Ctrl+Z
-//         }
-
-//         packet[0] = SOH;
-//         packet[1] = block_num;
-//         packet[2] = 255 - block_num;
-//         memcpy(&packet[3], block, BLOCK_SIZE);
-//         packet[BLOCK_SIZE + 3] = calculate_checksum(block, BLOCK_SIZE);
-
-//         // ارسال packet از طریق sender_thread
-//         pthread_mutex_lock(&tx_mutex);
-//         memcpy(tx_buffer, packet, BLOCK_SIZE + 4);
-//         tx_len = BLOCK_SIZE + 4;
-//         pthread_mutex_unlock(&tx_mutex);
-
-//         // منتظر دریافت ACK یا NAK
-//         int wait_time = 0;
-//         while (wait_time < 3000) { // حداکثر 3 ثانیه صبر کن
-//             if (rx_len > 0) {
-//                 unsigned char response = rx_buffer[0];
-//                 rx_len = 0;
-//                 memset(rx_buffer, 0, sizeof(rx_buffer));
-
-//                 if (response == ACK) {
-//                     printf("Block %d sent successfully.\n", block_num);
-//                     block_num++;
-//                     break;
-//                 } else if (response == NAK) {
-//                     printf("NAK received. Resending block %d...\n", block_num);
-//                     break;
-//                 } else {
-//                     printf("Unexpected response: 0x%02X\n", response);
-//                 }
-//             }
-//             usleep(10000); // 10ms
-//             wait_time += 10;
-//         }
-//     }
-
-//     // ارسال پایان انتقال
-//     pthread_mutex_lock(&tx_mutex);
-//     tx_buffer[0] = EOT;
-//     tx_len = 1;
-//     pthread_mutex_unlock(&tx_mutex);
-
-//     // منتظر دریافت ACK
-//     int wait_time = 0;
-//     while (wait_time < 3000) {
-//         if (rx_len > 0) {
-//             unsigned char response = rx_buffer[0];
-//             rx_len = 0;
-//             memset(rx_buffer, 0, sizeof(rx_buffer));
-
-//             if (response == ACK) {
-//                 printf("Success Transmission.\n");
-//             } else {
-//                 printf("Fail in end of transmission: 0x%02X\n", response);
-//             }
-//             break;
-//         }
-//         usleep(10000); // 10ms
-//         wait_time += 10;
-//     }
-
-// }
-*/
-
-
 void send_file(int serial_fd, FILE* file) {
     unsigned char block[BLOCK_SIZE];
     unsigned char packet[BLOCK_SIZE + 4]; // SOH + blk num + ~blk num + data + checksum
     int block_num = 1;
 
     // Waiting for receiving NAK
-    printf("XMDM=>Waiting for NAK to start ...\n");
     unsigned char response;
     do {
         read(serial_fd, &response, 1);
     } while (response != NAK);
     write(serial_fd, (unsigned char[]){NAK}, 1);
 
-    printf("XMDM=>Starting sending ...\n");
-
     while (!feof(file)) {
         int bytes_read = fread(block, 1, BLOCK_SIZE, file);
-        if (bytes_read < BLOCK_SIZE) {
-            memset(block + bytes_read, 0x1A, BLOCK_SIZE - bytes_read); // Filling with Ctrl+Z
-        }
 
         packet[0] = SOH;
         packet[1] = block_num;
         packet[2] = 255 - block_num;
-        memcpy(&packet[3], block, BLOCK_SIZE);
-        packet[BLOCK_SIZE + 3] = calculate_checksum(block, BLOCK_SIZE);
+        memcpy(&packet[3], block, bytes_read);
+        packet[bytes_read + 3] = calculate_checksum(block, bytes_read);
 
         do
         {
-            int ret = write(serial_fd, packet, BLOCK_SIZE + 4);
+            int ret = write(serial_fd, packet, bytes_read + 4);
             printf("ret write :%d\r\n", ret);
             usleep(10);
             ret = read(serial_fd, &response, 1);
@@ -368,19 +257,6 @@ void send_file(int serial_fd, FILE* file) {
         printf("Fail in end of transmission.\n");
     }
 }
-
-// void *xmodem_send_thread(void *arg) {
-//     FILE* file = fopen(FILE_PATH, "rb");
-//     if (!file) {
-//         perror("Error in opening file");
-//     } else {
-//         pause_rx_tx_threads();
-//         send_file(uart_fd, file);
-//         resume_rx_tx_threads();
-//         fclose(file);
-//     }
-//     return NULL;
-// }
 
 uint16_t crc16_modbus(const uint8_t *data, uint16_t len) {
     uint16_t crc = 0xFFFF;  // Initial CRC
@@ -433,13 +309,6 @@ void send_req_frame (TYPE_FIELD cmd, char* payload)
 
 int check_res_frame(unsigned char* res_frame, size_t frame_len, char* payload_out, size_t* payload_len_out)
 {
-	// printf("FRAME(%ld): ", frame_len);
-	// for(int i=0; i<frame_len; i++)
-	// {
-	// 	printf("0x%.2X-", res_frame[i]);
-	// }
-	// printf("\r\n");
-
 	*payload_len_out = 0;
 
 	if (frame_len < 7) 							return -1;
@@ -479,13 +348,13 @@ void pause_rx_tx_threads() {
 void resume_rx_tx_threads() {
     pthread_mutex_lock(&control_mutex);
     threads_paused = false;
-    pthread_cond_broadcast(&control_cond);  // همه‌ی threadها را بیدار کن
+    pthread_cond_broadcast(&control_cond);  // waking up all threads
     pthread_mutex_unlock(&control_mutex);
 }
 
 int main() {
 
-    uint8_t timeout;
+    uint16_t timeout;
     STATES state = SEND_START_REQUEST;
 
     char payload_out[RX_BUFFER_SIZE] = {0};
@@ -503,7 +372,7 @@ int main() {
     pthread_create(&rx_thread, NULL, receiver_thread, NULL);
     pthread_create(&tx_thread, NULL, sender_thread, NULL);
    
-    printf("###@ CONFIG TRNASMISSION @###\r\n");
+    printf("### CONFIG TRNASMISSION ###\r\n");
 
     while(1)
     {
@@ -558,14 +427,14 @@ int main() {
                 print_state("#STATE: WAIT_FOR_ENTER_REQUEST\r\n");
                 memset(input, 0, sizeof(input));
                 printf("Enter COMMAND: ");
-                // fgets(input, sizeof(input), stdin);
-                strncpy(input, "SET-FILE", 8);
+                fgets(input, sizeof(input), stdin);
+
                 if (!strncmp(input, "STOP-REQ", 8))  
                 {
                     send_req_frame(TF_CMD, input);
                     state = WAIT_FOR_RELEASE_RES;
                 }
-                if (!strncmp(input, "SET-FILE", 8))  
+                else if (!strncmp(input, "SET-FILE", 8))  
                 {
                     state = SEND_START_TRANS_FILE_REQUEST;
                 }
@@ -662,13 +531,14 @@ int main() {
                             if (uart_fd >=0) printf("uart init in BLOCK MODE\r\n");
 
                             send_file(uart_fd, file);
-
+                            
+                            fclose(file);
+                            
                             close(uart_fd);
                             uart_fd = uart_init(UART_DEVICE, YES);
                             if (uart_fd >=0) printf("uart init in NONBLOCK MODE\r\n");
 
                             resume_rx_tx_threads();
-                            fclose(file);
                         }
                         printf("File transmission SUCCESSFUL \r\n");
                         state = WAIT_FOR_ENTER_REQUEST;
@@ -741,18 +611,8 @@ int main() {
             break;
         }
 
-        sleep(1);
+        usleep (10000);
     }
 
-    // FILE* file = fopen(FILE_PATH, "rb");
-    // if (!file) {
-    //     perror("Error in opening file");
-    //     return 1;
-    // }
-
-    // send_file(uart_fd, file);
-
-    // close(uart_fd);
-    // fclose(file);
     return 0;
 }

@@ -1,0 +1,22 @@
+# نام برنامه خروجی
+TARGET = xmodem_send
+
+# فایل‌های سورس
+SRC = xmodem_send.c
+
+# کتابخانه‌های مورد نیاز
+LIBS = -lpthread
+
+# کامپایلر
+CC = gcc
+
+# تنظیمات اضافی
+CFLAGS = -Wall
+
+# هدف پیش‌فرضall: $(TARGET)
+
+$(TARGET): $(SRC)
+	$(CC) $(SRC) -o $(TARGET) $(LIBS)
+
+clean:
+	rm -f $(TARGET)

@@ -1,5 +1,4 @@
-
-#include </home/nima/project/applications/xmodemsender/xmodem_send.h>
+#include "xmodem_send.h"
 
 int             uart_fd;
 pthread_mutex_t tx_mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -210,34 +209,34 @@ unsigned char calculate_checksum(unsigned char* data, int size) {
     return sum;
 }
 
-void send_file(int serial_fd, FILE* file) {
+void send_xmodem_file(int serial_fd, FILE* file) {
     unsigned char block[BLOCK_SIZE];
-    unsigned char packet[BLOCK_SIZE + 4]; // SOH + blk num + ~blk num + data + checksum
+    unsigned char packet[BLOCK_SIZE + 4]; // SOH + blk_num + ~blk_num + data + checksum
     int block_num = 1;
 
-    // Waiting for receiving NAK
+    // Wait for receiver's NAK
     unsigned char response;
     do {
         read(serial_fd, &response, 1);
     } while (response != NAK);
-    write(serial_fd, (unsigned char[]){NAK}, 1);
+    write(serial_fd, (unsigned char[]){NAK}, 1);  // Confirming readiness
 
     while (!feof(file)) {
         int bytes_read = fread(block, 1, BLOCK_SIZE, file);
+        if (bytes_read <= 0) break;
+
+        unsigned char blk_num_mod = block_num % 256;
 
         packet[0] = SOH;
-        packet[1] = block_num;
-        packet[2] = 255 - block_num;
+        packet[1] = blk_num_mod;
+        packet[2] = 255 - blk_num_mod;
         memcpy(&packet[3], block, bytes_read);
         packet[bytes_read + 3] = calculate_checksum(block, bytes_read);
 
-        do
-        {
+        do {
             int ret = write(serial_fd, packet, bytes_read + 4);
-            printf("ret write :%d\r\n", ret);
             usleep(10);
             ret = read(serial_fd, &response, 1);
-            printf("ret read :%d\r\n", ret);
 
             if (response == ACK) {
                 printf("Block %d is sent.\n", block_num);
@@ -258,6 +257,7 @@ void send_file(int serial_fd, FILE* file) {
     }
 }
 
+
 uint16_t crc16_modbus(const uint8_t *data, uint16_t len) {
     uint16_t crc = 0xFFFF;  // Initial CRC
     for (uint16_t i = 0; i < len; i++) {
@@ -272,7 +272,7 @@ uint16_t crc16_modbus(const uint8_t *data, uint16_t len) {
     return crc;
 }
 
-void send_req_frame (TYPE_FIELD cmd, char* payload)
+void send_xmodem_frame (TYPE_FIELD cmd, char* payload)
 {
     size_t header_len = 4;
 	size_t crc_len = 2;
@@ -380,7 +380,7 @@ int main() {
         {
             case SEND_START_REQUEST:
                 print_state("STATE: SEND_START_REQUEST\r\n");
-                send_req_frame(TF_CMD, "START-REQ");
+                send_xmodem_frame(TF_CMD, "START-REQ");
                 state = WAIT_FOR_START_REQUEST_RES;
             break;
 
@@ -429,9 +429,12 @@ int main() {
                 printf("Enter COMMAND: ");
                 fgets(input, sizeof(input), stdin);
 
+                memset(rx_buffer, 0, sizeof(rx_buffer));
+                rx_len = 0;
+
                 if (!strncmp(input, "STOP-REQ", 8))  
                 {
-                    send_req_frame(TF_CMD, input);
+                    send_xmodem_frame(TF_CMD, input);
                     state = WAIT_FOR_RELEASE_RES;
                 }
                 else if (!strncmp(input, "SET-FILE", 8))  
@@ -440,14 +443,14 @@ int main() {
                 }
                 else 
                 {
-                    send_req_frame(TF_CMD, input);
+                    send_xmodem_frame(TF_CMD, input);
                     state = WAIT_FOR_MAIN_REQUEST_RES;
                 }
             break;
 
             case SEND_MAIN_REQUEST:
                 print_state("#STATE: SEND_MAIN_REQUEST\r\n");
-                send_req_frame(TF_CMD, input);
+                send_xmodem_frame(TF_CMD, input);
                 state = WAIT_FOR_MAIN_REQUEST_RES;
             break;
 
@@ -492,7 +495,7 @@ int main() {
             case SEND_START_TRANS_FILE_REQUEST:
                 print_state("#STATE: SEND_START_TRANS_FILE_REQUEST\r\n");
 
-                send_req_frame(TF_CMD, "SET-FILE");
+                send_xmodem_frame(TF_CMD, "SET-FILE");
                 state = WAIT_FOR_START_TRANS_FILE_RES;
             break;
 
@@ -530,7 +533,7 @@ int main() {
                             uart_fd = uart_init(UART_DEVICE, NO);
                             if (uart_fd >=0) printf("uart init in BLOCK MODE\r\n");
 
-                            send_file(uart_fd, file);
+                            send_xmodem_file(uart_fd, file);
                             
                             fclose(file);
                             
@@ -562,7 +565,7 @@ int main() {
 
             case SEND_RELEASE_REQUEST:
                 print_state("#STATE: SEND_RELEASE_REQUEST\r\n");
-                send_req_frame(TF_CMD, "STOP-REQ");
+                send_xmodem_frame(TF_CMD, "STOP-REQ");
                 state = WAIT_FOR_RELEASE_RES;
             break;
 

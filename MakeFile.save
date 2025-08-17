@@ -1,0 +1,22 @@
+TARGET = xmodem_se
+SRC = xmodem_send.c
+
+# کتابخانه‌های مورد نیاز
+LIBS = -lpthread
+
+# کامپایلر
+CC = gcc
+
+# تنظیمات اضافی
+CFLAGS = -Wall
+
+# هدف پیش‌فرض
+all: $(TARGET)
+
+# نحوه ساخت هدف
+$(TARGET): $(SRC)
+	$(CC) $(SRC) -o $(TARGET) $(LIBS)
+
+# هدف clean برای حذف فایل‌های تولید شده
+clean:
+	rm -f $(TARGET)
